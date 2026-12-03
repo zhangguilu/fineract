@@ -26,7 +26,6 @@ import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.util.Collection;
 import lombok.RequiredArgsConstructor;
-import org.apache.commons.lang3.StringUtils;
 import org.apache.fineract.infrastructure.campaigns.constants.CampaignType;
 import org.apache.fineract.infrastructure.campaigns.sms.constants.SmsCampaignTriggerType;
 import org.apache.fineract.infrastructure.campaigns.sms.data.SmsBusinessRulesData;
@@ -35,7 +34,6 @@ import org.apache.fineract.infrastructure.campaigns.sms.data.SmsCampaignTimeLine
 import org.apache.fineract.infrastructure.campaigns.sms.data.SmsProviderData;
 import org.apache.fineract.infrastructure.campaigns.sms.domain.SmsCampaignStatusEnumerations;
 import org.apache.fineract.infrastructure.campaigns.sms.exception.SmsCampaignNotFound;
-import org.apache.fineract.infrastructure.campaigns.sms.mapper.BusinessRuleMapper;
 import org.apache.fineract.infrastructure.campaigns.sms.mapper.SmsCampaignMapper;
 import org.apache.fineract.infrastructure.core.data.EnumOptionData;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
@@ -60,7 +58,7 @@ public class SmsCampaignReadPlatformServiceImpl implements SmsCampaignReadPlatfo
     private final SmsCampaignDropdownReadPlatformService smsCampaignDropdownReadPlatformService;
     private final CalendarDropdownReadPlatformService calendarDropdownReadPlatformService;
     private final PaginationHelper paginationHelper;
-    private final BusinessRuleMapper businessRuleMapper;
+    private final SmsCampaignBusinessRuleReadService businessRuleReadService;
     private final SmsCampaignMapper smsCampaignMapper;
     private final SQLQueryFactory sqlQueryFactory;
 
@@ -138,14 +136,7 @@ public class SmsCampaignReadPlatformServiceImpl implements SmsCampaignReadPlatfo
 
     @Override
     public SmsCampaignData retrieveTemplate(final String reportType) {
-        final StringBuilder sqlBuilder = new StringBuilder();
-        sqlBuilder.append("select ").append(this.businessRuleMapper.schema());
-        if (StringUtils.isNotBlank(reportType)) {
-            sqlBuilder.append(" where sr.report_type = ?");
-        }
-        final Collection<SmsBusinessRulesData> businessRulesOptions = this.jdbcTemplate.query(sqlBuilder.toString(),
-                this.businessRuleMapper, // NOSONAR
-                reportType);
+        final Collection<SmsBusinessRulesData> businessRulesOptions = this.businessRuleReadService.retrieveBusinessRules(reportType);
         final Collection<SmsProviderData> smsProviderOptions = this.smsCampaignDropdownReadPlatformService.retrieveSmsProviders();
         final Collection<EnumOptionData> campaignTypeOptions = this.smsCampaignDropdownReadPlatformService.retrieveCampaignTypes();
         final Collection<EnumOptionData> campaignTriggerTypeOptions = this.smsCampaignDropdownReadPlatformService

@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -43,10 +44,11 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.apache.fineract.infrastructure.campaigns.sms.data.SmsBusinessRulesData;
 import org.apache.fineract.infrastructure.campaigns.sms.data.SmsCampaignData;
 import org.apache.fineract.infrastructure.campaigns.sms.exception.SmsCampaignNotFound;
-import org.apache.fineract.infrastructure.campaigns.sms.mapper.BusinessRuleMapper;
 import org.apache.fineract.infrastructure.campaigns.sms.mapper.SmsCampaignMapper;
 import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.PaginationHelper;
@@ -87,6 +89,51 @@ class SmsCampaignReadPlatformServiceImplTest {
     @Test
     void retrieveOneMapsCampaignOnMySQL() throws SQLException {
         assertCampaign(MySQLTemplates.builder().build());
+    }
+
+    @Test
+    void retrieveTemplateMapsBusinessRulesOnPostgreSQL() throws SQLException {
+        assertTemplate(PostgreSQLTemplates.builder().build());
+    }
+
+    @Test
+    void retrieveTemplateMapsBusinessRulesOnMySQL() throws SQLException {
+        assertTemplate(MySQLTemplates.builder().build());
+    }
+
+    @Test
+    void retrieveTemplateWithBlankReportTypeDoesNotApplyAFilter() throws SQLException {
+        final SmsCampaignReadPlatformServiceImpl service = service(PostgreSQLTemplates.builder().build());
+
+        assertTrue(service.retrieveTemplate(" ").getBusinessRulesOptions().isEmpty());
+        assertEquals(1, executedSql.size());
+        assertFalse(executedSql.get(0).contains("where"));
+    }
+
+    private void assertTemplate(final SQLTemplates templates) throws SQLException {
+        final Object[] clientParameter = { 11, "SMS clients", "SMS", "a", "Clients", "Client", "clientId" };
+        final Object[] officeParameter = { 11, "SMS clients", "SMS", "a", "Clients", "Office", "officeId" };
+        final Object[] parameterless = { 12, "SMS notices", "SMS", "b", "Notices", null, null };
+        final SmsCampaignReadPlatformServiceImpl service = service(templates, clientParameter, officeParameter, parameterless);
+
+        final List<SmsBusinessRulesData> rules = List.copyOf(service.retrieveTemplate("SMS").getBusinessRulesOptions());
+        assertEquals(List.of(11L, 12L), rules.stream().map(SmsBusinessRulesData::reportId).toList());
+        assertEquals("SMS clients", rules.get(0).reportName());
+        assertEquals("SMS", rules.get(0).reportType());
+        assertEquals("a", rules.get(0).reportSubType());
+        assertEquals("Clients", rules.get(0).reportDescription());
+        assertEquals(Map.of("Client", "clientId", "Office", "officeId"), rules.get(0).reportParamName());
+        assertEquals(1, rules.get(1).reportParamName().size());
+        assertTrue(rules.get(1).reportParamName().containsKey(null));
+        assertNull(rules.get(1).reportParamName().get(null));
+
+        assertEquals(1, executedSql.size());
+        final String sql = executedSql.get(0).replaceAll("\\s+", " ");
+        assertFalse(sql.contains("parameter_FormatType"));
+        assertTrue(sql.contains("left join stretchy_report_parameter srp on srp.report_id = sr.id"));
+        assertTrue(sql.contains("left join stretchy_parameter sp on sp.id = srp.parameter_id"));
+        assertTrue(sql.contains("where sr.report_type = ?"));
+        verify(statement).setString(1, "SMS");
     }
 
     private void assertCampaign(final SQLTemplates templates) throws SQLException {
@@ -149,7 +196,7 @@ class SmsCampaignReadPlatformServiceImplTest {
         final SQLQueryFactory factory = new SQLQueryFactory(new Configuration(templates), () -> connection);
         return new SmsCampaignReadPlatformServiceImpl(mock(JdbcTemplate.class), mock(DatabaseSpecificSQLGenerator.class),
                 mock(SmsCampaignDropdownReadPlatformService.class), mock(CalendarDropdownReadPlatformService.class),
-                mock(PaginationHelper.class), mock(BusinessRuleMapper.class), mock(SmsCampaignMapper.class), factory);
+                mock(PaginationHelper.class), new SmsCampaignBusinessRuleReadService(factory), mock(SmsCampaignMapper.class), factory);
     }
 
     private static ResultSet resultSet(final Object[]... rows) {
